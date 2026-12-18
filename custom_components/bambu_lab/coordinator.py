@@ -30,6 +30,8 @@ from .const import (
     LOGGER,
     LOGGERFORHA,
     OPTION_NAME,
+    OPTION_UPDATE_DEBOUNCE,
+    DEFAULT_UPDATE_DEBOUNCE,
     PLATFORMS,
     SERVICE_CALL_EVENT,
     SERVICE_CALL_FUTURES,
@@ -186,6 +188,16 @@ class BambuDataUpdateCoordinator(DataUpdateCoordinator):
         remove_legacy_filament_inventory_entity(hass, entry)
 
         self._updatedDevice = False
+        # Patched fork: coalesce rapid MQTT-driven entity refreshes.
+        try:
+            self._update_debounce = max(
+                0.0,
+                float(entry.options.get(OPTION_UPDATE_DEBOUNCE, DEFAULT_UPDATE_DEBOUNCE)),
+            )
+        except (TypeError, ValueError):
+            self._update_debounce = DEFAULT_UPDATE_DEBOUNCE
+        self._last_update_dispatch = 0.0
+        self._pending_update_handle = None
         self._shutdown = False
         self._disconnected = False
         # Whether the control entities have been set up from the printer's data.
@@ -324,7 +336,7 @@ class BambuDataUpdateCoordinator(DataUpdateCoordinator):
             self._update_print_error()
 
         elif event == "event_timelapse_downloaded":
-            self._update_data()
+            self._update_data(force=True)
             self._publish_timelapse_downloaded()
 
         elif event == "event_active_tray_changed":
@@ -332,7 +344,7 @@ class BambuDataUpdateCoordinator(DataUpdateCoordinator):
 
         elif event == "event_print_layer_changed":
             # Refresh the sensors first so automations see the new layer on them too.
-            self._update_data()
+            self._update_data(force=True)
             print_job = self.get_model().print_job
             self.PublishDeviceTriggerEvent(
                 event,
@@ -1055,7 +1067,39 @@ class BambuDataUpdateCoordinator(DataUpdateCoordinator):
         device = self.get_model()
         return device
 
-    def _update_data(self):
+    def _update_data(self, force: bool = False):
+        """Refresh entities, coalescing bursts (patched fork).
+
+        Printers can publish many MQTT updates per second; refreshing the
+        full entity set for each one is the recorder/event churn behind
+        issue #992 (~1,195 state changes/min from one idle printer).
+        Leading edge dispatches immediately, bursts collapse into one
+        trailing dispatch after the debounce window. HA itself suppresses
+        recorder writes for unchanged state/attributes, so coalescing the
+        refresh is the effective lever. force=True bypasses for events
+        automations react to (layer change, timelapse, rename).
+        """
+        if not force and self._update_debounce > 0:
+            now = time.monotonic()
+            elapsed = now - self._last_update_dispatch
+            if elapsed < self._update_debounce:
+                if self._pending_update_handle is None:
+                    self._pending_update_handle = self._eventloop.call_later(
+                        self._update_debounce - elapsed, self._flush_update_data
+                    )
+                return
+        self._dispatch_update_data()
+
+    def _flush_update_data(self):
+        self._pending_update_handle = None
+        if not self._shutdown:
+            self._dispatch_update_data()
+
+    def _dispatch_update_data(self):
+        if self._pending_update_handle is not None:
+            self._pending_update_handle.cancel()
+            self._pending_update_handle = None
+        self._last_update_dispatch = time.monotonic()
         device = self.get_model()
         try:
             self.async_set_updated_data(device)
