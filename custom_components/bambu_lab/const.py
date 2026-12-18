@@ -93,6 +93,18 @@ OPTION_NAME = {
 # (issue #2355).
 OPTION_PRINT_SNAPSHOT_INTERVAL = "print_snapshot_interval"
 
+# Alex patched-fork options (see PATCHES.md). These live in entry options and
+# are merged into the client config by the coordinator. Defaults are chosen
+# for low-memory hardware (Pi-class); set chamber_image_interval to 0 to
+# restore upstream every-frame behaviour.
+OPTION_CHAMBER_IMAGE_INTERVAL = "chamber_image_interval"
+DEFAULT_CHAMBER_IMAGE_INTERVAL = 20  # seconds between dispatched frames
+CHAMBER_IMAGE_INTERVAL_PRINTING = 5  # faster while a print is running
+OPTION_UPDATE_DEBOUNCE = "update_debounce_seconds"
+DEFAULT_UPDATE_DEBOUNCE = 2.0  # coalesce rapid MQTT updates; 0 disables
+OPTION_CORE_ENTITIES_ONLY = "core_entities_only"
+DEFAULT_CORE_ENTITIES_ONLY = False  # full entity set unless opted in
+
 # Filament inventory ("Filament Manager") options.
 OPTION_FILAMENT_INVENTORY_INTERVAL = "filament_inventory_interval"
 DEFAULT_FILAMENT_INVENTORY_INTERVAL = 60  # minutes

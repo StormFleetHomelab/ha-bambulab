@@ -97,6 +97,19 @@ MQTT_DNS_RETRY_MIN_DELAY = 5
 MQTT_DNS_RETRY_MAX_DELAY = 60
 
 
+def chamber_dispatch_interval(configured: float, gcode_state: str) -> float:
+    """Seconds between chamber frames dispatched to HA (patched fork).
+
+    0 disables throttling. While printing, cap at 5s so progress is visible
+    without returning to upstream 1-2s churn.
+    """
+    if configured <= 0:
+        return 0.0
+    if gcode_state == "RUNNING":
+        return min(configured, 5.0)
+    return configured
+
+
 def _stop_thread(thread: threading.Thread, name: str) -> None:
     """Ask a child thread to stop and wait for it, but never indefinitely."""
     thread.stop()
@@ -156,6 +169,7 @@ class ChamberImageThread(threading.Thread):
         jpeg_end = bytearray([0xFF, 0xD9])
 
         read_chunk_size = 4096  # 4096 is the max we'll get even if we increase this.
+        last_dispatch = 0.0  # monotonic time of last frame sent to HA
 
         # Payload format for each image is:
         # 16 byte header:
@@ -236,8 +250,17 @@ class ChamberImageThread(threading.Thread):
                                 elif img[-2:] != jpeg_end:
                                     LOGGER.error("JPEG end magic bytes missing.")
                                 else:
-                                    # Content is as expected. Send it.
-                                    self._client.on_jpeg_received(img)
+                                    # Content is as expected. Send it, throttled:
+                                    # dispatching every 1-2s frame churns HA's
+                                    # event bus/recorder on low-memory hardware.
+                                    now = time.monotonic()
+                                    interval = chamber_dispatch_interval(
+                                        self._client._chamber_image_interval,
+                                        self._client._device.print_job.gcode_state,
+                                    )
+                                    if now - last_dispatch >= interval:
+                                        last_dispatch = now
+                                        self._client.on_jpeg_received(img)
 
                                 # Reset buffer
                                 img = None
@@ -515,6 +538,15 @@ class BambuClient:
         self._local_mqtt = config.get("local_mqtt", False)
         self._serial = config.get("serial", "")
         self._enable_camera = config.get("enable_camera", True) and (self.host != "")
+        # Patched fork: seconds between chamber frames dispatched to HA.
+        # Frames still arrive every 1-2s; excess frames are dropped, not
+        # queued, so no stale backlog builds up. 0 = upstream behaviour.
+        try:
+            self._chamber_image_interval = max(
+                0.0, float(config.get("chamber_image_interval", 20))
+            )
+        except (TypeError, ValueError):
+            self._chamber_image_interval = 20.0
         self._enable_ftp = self.host != ""
         if self._serial.startswith("MOCK-"):
             self._enable_ftp = False
