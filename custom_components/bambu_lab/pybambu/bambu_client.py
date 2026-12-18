@@ -8,6 +8,7 @@ import logging
 import math
 import os
 import queue
+import random
 import re
 import socket
 import ssl
@@ -97,6 +98,21 @@ MQTT_DNS_RETRY_MIN_DELAY = 5
 MQTT_DNS_RETRY_MAX_DELAY = 60
 
 
+def exponential_backoff(
+    attempt: int, base: float = 5.0, cap: float = 300.0, jitter: float = 0.2
+) -> float:
+    """Reconnect delay for a 1-based attempt count (patched fork).
+
+    5s doubling to a 300s cap, +/-20% jitter so two printers (or MQTT +
+    camera) don't retry in lockstep. Fixed 1-5s retries against an off
+    printer are the reconnect churn behind issue #783.
+    """
+    delay = min(cap, base * (2 ** max(0, attempt - 1)))
+    if jitter:
+        delay *= 1 + random.uniform(-jitter, jitter)
+    return max(0.0, delay)
+
+
 def chamber_dispatch_interval(configured: float, gcode_state: str) -> float:
     """Seconds between chamber frames dispatched to HA (patched fork).
 
@@ -147,7 +163,7 @@ class ChamberImageThread(threading.Thread):
         connect_attempts = 0
 
         def log_failure(message: str) -> None:
-            retrying_slowly = connect_attempts > CHAMBER_FAST_CONNECT_ATTEMPTS
+            retrying_slowly = connect_attempts > 6
             LOGGER.log(logging.DEBUG if retrying_slowly else logging.ERROR, message)
 
         auth_data += struct.pack("<I", 0x40)  # '@'\0\0\0
@@ -185,9 +201,10 @@ class ChamberImageThread(threading.Thread):
         #
         # Further attempts to receive data will get SSLWantReadError until a new image is ready (1-2 seconds later)
         while not self._stop_event.is_set():
-            if connect_attempts >= CHAMBER_FAST_CONNECT_ATTEMPTS:
-                # Never give up. Nothing restarts this thread while MQTT stays connected.
-                if self._stop_event.wait(CHAMBER_SLOW_RETRY_INTERVAL):
+            # Never give up (nothing restarts this thread while MQTT stays
+            # connected), but back off exponentially between failures.
+            if connect_attempts > 0:
+                if self._stop_event.wait(exponential_backoff(connect_attempts)):
                     break
             connect_attempts += 1
             sslSock = None
@@ -207,9 +224,6 @@ class ChamberImageThread(threading.Thread):
                             log_failure(f"Socket error: {status}")
                     except OSError as e:
                         log_failure(f"Socket error: {e}")
-                        # Sleep to allow printer to stabilize during boot when it may fail these connection attempts repeatedly.
-                        if self._stop_event.wait(1):
-                            break
                         continue
 
                     sslSock.setblocking(False)
@@ -294,20 +308,19 @@ class ChamberImageThread(threading.Thread):
                 else:
                     log_failure("Chamber Image thread outer exception occurred:")
                     log_failure(f"Exception. Type: {type(e)} Args: {e}")
-                if not self._stop_event.is_set():
-                    time.sleep(2)  # Avoid a tight loop if this is a persistent error.
-
             except Exception as e:
                 log_failure("Chamber Image thread exception occurred:")
                 log_failure(f"Exception. Type: {type(e)} Args: {e}")
-                if not self._stop_event.is_set():
-                    time.sleep(2)  # Avoid a tight loop if this is a persistent error.
 
             finally:
                 # wrap_socket() takes over the socket, so the with block does not close it.
                 # Release it before retrying as the printer limits the number of viewers.
                 if sslSock is not None:
-                    sslSock.close()
+                    try:
+                        sslSock.close()
+                    except OSError:
+                        pass
+                    sslSock = None
 
         LOGGER.debug("Chamber image thread exited.")
 
@@ -330,7 +343,7 @@ class MqttThread(threading.Thread):
 
         exceptionSeen = ""
         connectionSuccessful = False
-        dnsRetryDelay = MQTT_DNS_RETRY_MIN_DELAY
+        failures = 0  # consecutive failures, drives exponential backoff
         while not self._stop_event.is_set():
             try:
                 host = (
@@ -349,7 +362,7 @@ class MqttThread(threading.Thread):
                 self._client.client.connect(host, self._client._port, keepalive=30)
                 connectionSuccessful = True
                 exceptionSeen = ""
-                dnsRetryDelay = MQTT_DNS_RETRY_MIN_DELAY
+                failures = 0
 
                 LOGGER.debug("Starting listen loop")
                 self._client.client.loop_forever(retry_first_connection=False)
@@ -360,14 +373,16 @@ class MqttThread(threading.Thread):
                     LOGGER.debug(f"TimeoutError: {e}.")
                 exceptionSeen = "TimeoutError"
                 self._client.on_connect_fail()
-                if self._stop_event.wait(5):
+                failures += 1
+                if self._stop_event.wait(exponential_backoff(failures)):
                     break
             except ConnectionError as e:
                 if exceptionSeen != "ConnectionError":
                     LOGGER.debug(f"ConnectionError: {e}.")
                 exceptionSeen = "ConnectionError"
                 self._client.on_connect_fail()
-                if self._stop_event.wait(5):
+                failures += 1
+                if self._stop_event.wait(exponential_backoff(failures)):
                     break
             except socket.gaierror as e:
                 # The hostname doesn't resolve. Warn once, then back off quietly until it does.
@@ -377,12 +392,12 @@ class MqttThread(threading.Thread):
                     )
                 else:
                     LOGGER.debug(
-                        f"Still unable to resolve printer host '{host}': {e}. Retrying in {dnsRetryDelay} seconds."
+                        f"Still unable to resolve printer host '{host}': {e}. Retrying with backoff."
                     )
                 exceptionSeen = "gaierror"
-                if self._stop_event.wait(dnsRetryDelay):
+                failures += 1
+                if self._stop_event.wait(exponential_backoff(failures)):
                     break
-                dnsRetryDelay = min(dnsRetryDelay * 2, MQTT_DNS_RETRY_MAX_DELAY)
             except ssl.SSLCertVerificationError as e:
                 # The printer's certificate doesn't verify, e.g. because a CA this version doesn't ship yet
                 # signed it. Retrying can't fix that, only an update of the integration can, so log it once
@@ -398,21 +413,20 @@ class MqttThread(threading.Thread):
                     if exceptionSeen != "OSError113":
                         LOGGER.debug(f"OSError: {e}.")
                     exceptionSeen = "OSError113"
-                    if self._stop_event.wait(5):
+                    failures += 1
+                    if self._stop_event.wait(exponential_backoff(failures)):
                         break
                 else:
                     LOGGER.error("A listener loop thread exception occurred:")
                     LOGGER.error(f"Exception. Type: {type(e)} Args: {e}")
-                    if self._stop_event.wait(
-                        1
-                    ):  # Avoid a tight loop if this is a persistent error.
+                    failures += 1
+                    if self._stop_event.wait(exponential_backoff(failures)):
                         break
             except Exception as e:
                 LOGGER.error("A listener loop thread exception occurred:")
                 LOGGER.error(f"Exception. Type: {type(e)} Args: {e}")
-                if self._stop_event.wait(
-                    1
-                ):  # Avoid a tight loop if this is a persistent error.
+                failures += 1
+                if self._stop_event.wait(exponential_backoff(failures)):
                     break
 
             if self._client.client is None or self._stop_event.is_set():
@@ -423,7 +437,7 @@ class MqttThread(threading.Thread):
                     # Only log if we did successfully connect. A printer that is off will fail all connection attempts
                     # so this avoids repetitive debug spew.
                     LOGGER.debug(
-                        "Sleeping for 5 seconds before trying to reconnect MQTT client."
+                        "Disconnecting MQTT client before reconnect."
                     )
                 self._client.client.disconnect()
             except Exception:

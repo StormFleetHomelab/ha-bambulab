@@ -21,3 +21,19 @@ def test_chamber_interval_printing_capped():
 
 def test_chamber_interval_zero_disables():
     assert chamber_dispatch_interval(0, "RUNNING") == 0
+
+
+from pybambu.bambu_client import exponential_backoff
+
+
+def test_backoff_doubles_and_caps():
+    assert exponential_backoff(1, jitter=0) == 5
+    assert exponential_backoff(2, jitter=0) == 10
+    assert exponential_backoff(3, jitter=0) == 20
+    assert exponential_backoff(20, jitter=0) == 300
+
+
+def test_backoff_jitter_bounded():
+    for _ in range(50):
+        assert 4 <= exponential_backoff(1) <= 6
+        assert 240 <= exponential_backoff(20) <= 360
