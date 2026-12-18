@@ -104,6 +104,52 @@ OPTION_UPDATE_DEBOUNCE = "update_debounce_seconds"
 DEFAULT_UPDATE_DEBOUNCE = 2.0  # coalesce rapid MQTT updates; 0 disables
 OPTION_CORE_ENTITIES_ONLY = "core_entities_only"
 DEFAULT_CORE_ENTITIES_ONLY = False  # full entity set unless opted in
+# Entity description keys kept when core_entities_only is on. Everything
+# else (diagnostics, filament minutiae, MakerWorld, storage, ...) is not
+# registered, cutting per-printer entity count from ~150 to ~30. Control
+# platforms (fan/switch/light/button) are unaffected. Unique IDs of kept
+# entities are unchanged; re-enabling full mode restores the rest.
+CORE_ENTITY_KEYS = frozenset(
+    {
+        # status / progress
+        "print_status",
+        "stage",
+        "print_progress",
+        "remaining_time",
+        "print_elapsed_time",
+        "current_layer",
+        "total_layers",
+        "subtask_name",
+        "gcode_file",
+        "start_time",
+        "end_time",
+        "speed_profile",
+        # temperatures
+        "nozzle_temp",
+        "target_nozzle_temp",
+        "left_nozzle_temp",
+        "right_nozzle_temp",
+        "bed_temp",
+        "target_bed_temp",
+        "chamber_temp",
+        # fans
+        "cooling_fan_speed",
+        "aux_fan_speed",
+        "chamber_fan_speed",
+        "exhaust_fan_speed",
+        # AMS
+        "tray",
+        "active_tray",
+        "active_ams",
+        "humidity",
+        "ams_temp",
+        # health
+        "online",
+        "hms",
+        "hms_errors",
+        "print_error",
+    }
+)
 
 # Filament inventory ("Filament Manager") options.
 OPTION_FILAMENT_INVENTORY_INTERVAL = "filament_inventory_interval"

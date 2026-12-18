@@ -146,7 +146,9 @@ async def async_setup_entry(
             # transient placeholder that HA cannot later reconcile cleanly.
             if ams_instance is None or not ams_instance.serial:
                 continue
-            if sensor.exists_fn(coordinator, index):
+            if sensor.exists_fn(coordinator, index) and coordinator.entity_enabled(
+                sensor.key
+            ):
                 async_add_entities([BambuLabAMSSensor(coordinator, sensor, index)])
 
     if coordinator.get_model().supports_feature(Features.HOTEND_RACK):
@@ -158,7 +160,7 @@ async def async_setup_entry(
                 async_add_entities([BambuLabHotendSensor(coordinator, sensor)])
 
     for sensor in PRINTER_SENSORS:
-        if sensor.exists_fn(coordinator):
+        if sensor.exists_fn(coordinator) and coordinator.entity_enabled(sensor.key):
             sensor_class = (
                 BambuLabRestoreSensor if sensor.is_restoring else BambuLabSensor
             )

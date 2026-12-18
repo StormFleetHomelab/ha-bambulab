@@ -36,7 +36,7 @@ async def async_setup_entry(
         return
 
     for sensor in PRINTER_BINARY_SENSORS:
-        if sensor.exists_fn(coordinator):
+        if sensor.exists_fn(coordinator) and coordinator.entity_enabled(sensor.key):
             async_add_entities([BambuLabBinarySensor(coordinator, sensor)])
 
     for sensor in AMS_BINARY_SENSORS:
@@ -44,7 +44,9 @@ async def async_setup_entry(
             ams_instance = coordinator.get_model().ams.data[index]
             if ams_instance is None or not ams_instance.serial:
                 continue
-            if sensor.exists_fn(coordinator, index):
+            if sensor.exists_fn(coordinator, index) and coordinator.entity_enabled(
+                sensor.key
+            ):
                 async_add_entities(
                     [BambuLabAMSBinarySensor(coordinator, sensor, index)]
                 )

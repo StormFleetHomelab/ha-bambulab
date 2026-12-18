@@ -32,6 +32,8 @@ from .const import (
     OPTION_NAME,
     OPTION_UPDATE_DEBOUNCE,
     DEFAULT_UPDATE_DEBOUNCE,
+    OPTION_CORE_ENTITIES_ONLY,
+    CORE_ENTITY_KEYS,
     PLATFORMS,
     SERVICE_CALL_EVENT,
     SERVICE_CALL_FUTURES,
@@ -1584,6 +1586,12 @@ class BambuDataUpdateCoordinator(DataUpdateCoordinator):
                 default = True
 
         return options.get(OPTION_NAME[option], default)
+
+    def entity_enabled(self, key: str) -> bool:
+        """Patched fork: core-entity diet gate (see const.CORE_ENTITY_KEYS)."""
+        if not self.config_entry.options.get(OPTION_CORE_ENTITIES_ONLY, False):
+            return True
+        return key in CORE_ENTITY_KEYS
 
     async def set_option_enabled(self, option: Options, enable: bool):
         LOGGER.debug(f"Setting {OPTION_NAME[option]} to {enable}")
