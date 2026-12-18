@@ -18,7 +18,7 @@ from pybambu.const import LOGGER
 JPEG = b"\xff\xd8\xff\xe0" + b"x" * 50 + b"\xff\xd9"
 HEADER = struct.pack("<I", len(JPEG)) + bytes(12)
 FRAME = [HEADER, JPEG]
-MAX_SIMULATED_SECONDS = 3600
+MAX_SIMULATED_SECONDS = 100000  # patched fork: 300s backoff cap needs more simulated time
 
 
 class _Clock:
@@ -82,6 +82,8 @@ class TestChamberImageRecovery(unittest.TestCase):
         self.client._access_code = "12345678"
         self.client._device.info.ip_address = "192.0.2.10"
         self.client._device.info.device_type = "P1S"
+        # Patched fork: disable frame throttling; these tests cover recovery.
+        self.client._chamber_image_interval = 0
         self.thread = ChamberImageThread(self.client)
         self.thread._stop_event = self.clock
         self.connect_times = []
@@ -154,8 +156,9 @@ class TestChamberImageRecovery(unittest.TestCase):
             b - a
             for a, b in zip(self.connect_times, self.connect_times[1:], strict=False)
         ]
-        self.assertLess(max(gaps[:10]), 5)
-        self.assertGreaterEqual(min(gaps[-10:]), 60)
+        # Patched fork: exponential backoff 5s -> 300s cap with jitter.
+        self.assertLess(gaps[0], 10)
+        self.assertGreaterEqual(min(gaps[-10:]), 200)
 
     def test_persistent_failures_stop_logging_errors(self):
         # Port 6000 refuses connections for as long as LAN Only Liveview is off.
@@ -207,8 +210,10 @@ class TestChamberImageRecovery(unittest.TestCase):
         ):
             self.thread.run()
 
+        # Patched fork: backoff wait follows the first failure and stop
+        # interrupts it immediately.
         self.assertEqual(len(waits), 1)
-        self.assertEqual(len(attempts), 12)
+        self.assertEqual(len(attempts), 1)
 
 
 if __name__ == "__main__":

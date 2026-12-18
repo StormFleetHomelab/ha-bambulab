@@ -345,8 +345,10 @@ class TestMqttDnsFailureBackoff(_MqttThreadRetryTestCase):
         with self.assertLogs(LOGGER, level="DEBUG") as logs:
             self._run([dns_error] * 20)
 
-        self.assertEqual(self.delays[:6], [5, 10, 20, 40, 60, 60])
-        self.assertEqual(max(self.delays), 60)
+        # Patched fork: 5s doubling to 300s cap, +/-20% jitter.
+        for delay, expected in zip(self.delays[:6], [5, 10, 20, 40, 80, 160]):
+            self.assertTrue(expected * 0.8 <= delay <= expected * 1.2)
+        self.assertTrue(240 <= max(self.delays) <= 360)
         warnings = [line for line in logs.output if line.startswith("WARNING")]
         self.assertEqual(len(warnings), 1)
         self.assertFalse([line for line in logs.output if line.startswith("ERROR")])
@@ -354,10 +356,12 @@ class TestMqttDnsFailureBackoff(_MqttThreadRetryTestCase):
     def test_retry_delay_resets_after_a_successful_connect(self):
         dns_error = socket.gaierror(-2, "Name or service not known")
         with self.assertLogs(LOGGER, level="DEBUG") as logs:
-            # The successful connect is followed by a ConnectionError, which waits 5 seconds.
+            # The successful connect resets backoff; the following
+            # ConnectionError and DNS failures restart from 5 seconds.
             self._run([dns_error, dns_error, dns_error, None] + [dns_error] * 16)
 
-        self.assertEqual(self.delays[:6], [5, 10, 20, 5, 5, 10])
+        for delay, expected in zip(self.delays[:6], [5, 10, 20, 5, 10, 20]):
+            self.assertTrue(expected * 0.8 <= delay <= expected * 1.2)
         warnings = [line for line in logs.output if line.startswith("WARNING")]
         self.assertEqual(len(warnings), 2)
 
@@ -401,5 +405,8 @@ class TestMqttCertificateFailure(_MqttThreadRetryTestCase):
             )
 
         self.assertEqual(self.client.client.connect.call_count, 3)
-        self.assertEqual(self.delays, [5, 5])
+        # Patched fork: backoff delays ~5s then ~10s with jitter.
+        self.assertEqual(len(self.delays), 2)
+        self.assertTrue(4 <= self.delays[0] <= 6)
+        self.assertTrue(8 <= self.delays[1] <= 12)
         self.assertEqual(len(self._errors(logs)), 1)

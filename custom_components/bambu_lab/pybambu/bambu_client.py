@@ -268,8 +268,13 @@ class ChamberImageThread(threading.Thread):
                                     # dispatching every 1-2s frame churns HA's
                                     # event bus/recorder on low-memory hardware.
                                     now = time.monotonic()
+                                    configured = getattr(
+                                        self._client, "_chamber_image_interval", 20.0
+                                    )
+                                    if not isinstance(configured, (int, float)):
+                                        configured = 20.0
                                     interval = chamber_dispatch_interval(
-                                        self._client._chamber_image_interval,
+                                        configured,
                                         self._client._device.print_job.gcode_state,
                                     )
                                     if now - last_dispatch >= interval:
