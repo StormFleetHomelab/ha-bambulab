@@ -414,6 +414,9 @@ PRINTER_SENSORS: tuple[BambuLabSensorEntityDescription, ...] = (
     ),
     BambuLabSensorEntityDescription(
         key="wifi_signal",
+        # Patched fork: high-frequency diagnostic, off by default on new
+        # installs to spare the recorder; enable per-entity if wanted.
+        entity_registry_enabled_default=False,
         translation_key="wifi_signal",
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
@@ -561,6 +564,9 @@ PRINTER_SENSORS: tuple[BambuLabSensorEntityDescription, ...] = (
     ),
     BambuLabSensorEntityDescription(
         key="aux_fan_speed",
+        # Patched fork: high-frequency diagnostic, off by default on new
+        # installs to spare the recorder; enable per-entity if wanted.
+        entity_registry_enabled_default=False,
         translation_key="aux_fan_speed",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -574,6 +580,9 @@ PRINTER_SENSORS: tuple[BambuLabSensorEntityDescription, ...] = (
     ),
     BambuLabSensorEntityDescription(
         key="chamber_fan_speed",
+        # Patched fork: high-frequency diagnostic, off by default on new
+        # installs to spare the recorder; enable per-entity if wanted.
+        entity_registry_enabled_default=False,
         translation_key="chamber_fan_speed",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -612,6 +621,9 @@ PRINTER_SENSORS: tuple[BambuLabSensorEntityDescription, ...] = (
     ),
     BambuLabSensorEntityDescription(
         key="cooling_fan_speed",
+        # Patched fork: high-frequency diagnostic, off by default on new
+        # installs to spare the recorder; enable per-entity if wanted.
+        entity_registry_enabled_default=False,
         translation_key="cooling_fan_speed",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -622,6 +634,9 @@ PRINTER_SENSORS: tuple[BambuLabSensorEntityDescription, ...] = (
     ),
     BambuLabSensorEntityDescription(
         key="heatbreak_fan_speed",
+        # Patched fork: high-frequency diagnostic, off by default on new
+        # installs to spare the recorder; enable per-entity if wanted.
+        entity_registry_enabled_default=False,
         translation_key="heatbreak_fan_speed",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
