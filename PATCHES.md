@@ -1,5 +1,13 @@
 # Alex patched fork of ha-bambulab
 
+## Scope and disclaimer
+
+These patches were developed and tested only with Bambu Lab P1S printers
+in LAN mode, on low-memory hardware (Raspberry Pi 3, 1 GB). They are not
+tested on other Bambu models, in Bambu Cloud mode, or on other hardware.
+Use at your own risk. No warranty, and no support is promised. Based on
+the upstream project by greghesp.
+
 Branch `alex-patches` on top of upstream `main` (greghesp/ha-bambulab).
 Goal: run the Bambu Lab integration on low-memory hardware (Pi-class)
 without the load patterns implicated in the 2026-12-13 coop Pi crash.
