@@ -138,11 +138,29 @@ CORE_ENTITY_KEYS = frozenset(
         "chamber_fan_speed",
         "exhaust_fan_speed",
         # AMS
-        "tray",
+        # Keys here are entity-description keys, not translation keys.
+        # AMS tray descriptions are generated in definitions.py with
+        # key=f"tray_{display_number}" for slots 1..9 (the range comes
+        # from RACK_AMS_SLOT_COUNT), and the AMS temperature description
+        # is keyed "temperature" ("ams_temp" is only its
+        # translation_key). The previous entries "tray" and "ams_temp"
+        # matched no description key at all, so core-entities-only mode
+        # silently dropped every AMS tray sensor and the AMS temperature
+        # sensor, contrary to the documented intent of this mode
+        # (PATCHES.md #4: core set includes "AMS trays/humidity").
+        "tray_1",
+        "tray_2",
+        "tray_3",
+        "tray_4",
+        "tray_5",
+        "tray_6",
+        "tray_7",
+        "tray_8",
+        "tray_9",
         "active_tray",
         "active_ams",
         "humidity",
-        "ams_temp",
+        "temperature",
         # health
         "online",
         "hms",
