@@ -169,3 +169,17 @@ uv run --no-project --python 3.14 \
   --with-requirements tests/requirements.txt \
   -- python -m pytest tests/pybambu/test_patched_fork.py -q
 ```
+
+### 6. Dead-key fix for the core set (correction to patch 4)
+Patch 4's `CORE_ENTITY_KEYS` listed two keys that no entity description
+uses: `"tray"` and `"ams_temp"`. Tray descriptions are keyed
+`tray_1`..`tray_9`, and the AMS temperature description is keyed
+`"temperature"` (`"ams_temp"` is only its translation key). With
+core-entities-only mode on, every AMS tray sensor and the AMS
+temperature sensor were therefore silently dropped, contrary to patch
+4's documented intent. This fix replaces the two dead entries with the
+real keys (32 keys to 40). No behaviour changes when the mode is off,
+and no entity or unique IDs change. Full investigation:
+`DEAD-KEYS-INVESTIGATION.md`; patch notes: `DEAD-KEYS-PATCH-NOTES.md`.
+Both carry the disclaimer at their head, which applies to this fork as
+a whole. Files: `const.py`.
